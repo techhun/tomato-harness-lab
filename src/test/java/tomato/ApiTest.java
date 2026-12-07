@@ -1,5 +1,6 @@
 package tomato;
 
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import tomato.server.TomatoApplication;
+import tomato.tasks.Due;
 import tomato.tasks.TaskService;
 
 @SpringBootTest(classes = TomatoApplication.class)
@@ -53,5 +56,26 @@ class ApiTest {
         mvc.perform(patch("/api/tasks/" + id + "/status").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\": \"paused\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    // 버그 due-today-overdue — 목록 API · 알림 미리 보기
+
+    @Test
+    @DisplayName("GET /api/tasks 에서 오늘 마감인 할 일은 overdue 가 false 다")
+    void todayDueIsNotOverdueInList() throws Exception {
+        // 컨트롤러가 LocalDateTime.now() 를 직접 써서 시각을 넘길 수 없다 — 마감일만 현재 시각의 오늘 날짜로 만든다
+        TaskService.createTask("주간 보고", Due.toDateString(LocalDateTime.now()));
+        mvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$[0].daysLeft").value(0))
+                .andExpect(jsonPath("$[0].overdue").value(false));
+    }
+
+    @Test
+    @DisplayName("GET /api/notify/preview 에서 오늘 마감인 할 일은 기한 지남에 없다")
+    void todayDueIsNotOverdueInPreview() throws Exception {
+        TaskService.createTask("주간 보고", "2026-12-07");
+        mvc.perform(get("/api/notify/preview").param("date", "2026-12-07"))
+                .andExpect(jsonPath("$.overdue", empty()))
+                .andExpect(jsonPath("$.reminders[*].subject", hasItem("[마감 알림] 주간 보고")));
     }
 }
