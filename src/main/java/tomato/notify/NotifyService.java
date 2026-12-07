@@ -25,7 +25,7 @@ public final class NotifyService {
         if (task.getStatus().equals("done") || task.getDue() == null || task.getDue().isEmpty()) return false;
         Integer left = Due.daysUntilDueOrNull(task.getDue(), now);
         if (left == null) return false; // 날짜가 아니면 남은 날 수를 셀 수 없다
-        return left < REMIND_BEFORE_DAYS && left >= 0;
+        return left == REMIND_BEFORE_DAYS; // 마감 하루 전(남은 날 1)에만 보낸다
     }
 
     /** 마감 알림 메일 */
