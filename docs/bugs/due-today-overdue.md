@@ -69,27 +69,28 @@
 
 ## 4. 원인 후보
 
-<!-- 후보마다 1가지만 바꿔 재현 테스트로 판정한다 -->
-
 | 후보 | 확인 방법 | 결과 | 판정 |
 |---|---|---|---|
-| | | | 채택 · 기각 |
+| A. `Due.isOverdue`(`Due.java:46`)가 마감일 0시(`parseDate(due)`)와 시각이 붙은 `now` 를 비교한다 — 커밋 `60479af` 에서 바뀜 | 그 한 줄만 `60479af` 이전 비교 `due.compareTo(toDateString(now)) < 0`(로컬 날짜 문자열끼리)로 바꾸고 재현 테스트 실행 | 재현 4개 클래스 16개 모두 통과(수정 전 실패 7건 → 0건) | 채택 |
+| B. 호출하는 쪽(`TaskView` · `TasksController`)이 잘못된 시각(UTC 등)을 넘긴다 | 코드 변경 없이 판정 — `DueTest.todayIsNotOverdueInMorning` 은 `TaskView` · 컨트롤러를 거치지 않고 고정 로컬 시각 `2026-12-07 09:00` 을 `Due.isOverdue` 에 바로 넘겨도 실패했다 | 호출하는 쪽과 관계없이 실패 | 기각 |
+| C. `Due.parseDate` 가 날짜를 하루 틀리게 만든다 | 코드 변경 없이 판정 — `TaskViewTest.todayDueIsNotOverdue` 의 `daysLeft == 0`(`parseDate` 를 쓰는 `daysUntilDue`) 단정은 통과했고, `git show 60479af` 에서 `parseDate` 는 바뀌지 않았다 | `parseDate` 결과는 맞다 | 기각 |
+| D. 화면(`App.tsx`)이 기한 지남을 따로 계산한다 | 코드 변경 없이 판정 — `App.tsx:73` 은 응답의 `t.overdue` 를 그대로 쓰고, 서버 쪽 `ApiTest.todayDueIsNotOverdueInList` 에서 이미 `overdue: true` 였다 | 서버 값부터 틀렸다 | 기각 |
 
 ## 5. 기각한 후보
 
-<!-- 기각한 후보도 지우지 않는다 — 다음에 같은 증상이 오면 이미 확인한 근거가 된다 -->
-
--
+- B(호출하는 쪽 시각) — 고정 로컬 시각으로 `Due.isOverdue` 를 바로 불러도 실패(`DueTest.java:33`, 수정 전 `expected: <false> but was: <true>`).
+- C(`parseDate` 날짜 오류) — 같은 `parseDate` 를 쓰는 `daysLeft` 는 당일 0 으로 맞음(`TaskViewTest`), `60479af` 에서 바뀌지 않음.
+- D(화면 계산) — `App.tsx:73` 은 표시만 하고, API 응답이 이미 `overdue: true`(`ApiTest`, 수정 전 `JSON path "$[0].overdue" expected:<false> but was:<true>`).
 
 ## 6. 원인
 
--
+- 커밋 `60479af` 가 `Due.isOverdue` 를 `parseDate(due).isBefore(now)` 로 바꿔 「마감일 0시 < 지금 시각」을 판정했다. 오늘 0시만 지나면 오늘 마감도 「기한 지남」이 된다. 목록 응답(`TaskView`), 기한 지남 메일(`buildOverdueNotices` · `runDailyNotify` · `notify/preview`)이 모두 이 판정을 써서 함께 틀렸다.
 
 ## 7. 수정
 
 | 항목 | 내용 |
 |---|---|
-| 수정한 코드 | |
-| 재현 테스트 결과(수정 후) | |
-| 전체 테스트 결과 | |
-| 커밋 | 재현 테스트 커밋 · 수정 커밋 |
+| 수정한 코드 | `src/main/java/tomato/tasks/Due.java:46-47` — `isOverdue` 를 `due.compareTo(toDateString(now)) < 0`(로컬 날짜 문자열 비교, `60479af` 이전 판정)으로 되돌리고 이유를 주석으로 남김. 그 밖의 변경 없음 |
+| 재현 테스트 결과(수정 후) | `./gradlew test --tests 'tomato.DueTest' --tests 'tomato.TaskViewTest' --tests 'tomato.NotifyTest' --tests 'tomato.ApiTest'` — 16개 통과, 실패 0(수정 전 실패 7) |
+| 전체 테스트 결과 | `./gradlew test` — 19개 통과, 실패 0 · 오류 0 (`BUILD SUCCESSFUL`) |
+| 커밋 | 재현 테스트 커밋 `9951db3` · 수정 커밋 — 이 기록을 담은 「fix:」 커밋(`git log -1 -- docs/bugs/due-today-overdue.md`) |
